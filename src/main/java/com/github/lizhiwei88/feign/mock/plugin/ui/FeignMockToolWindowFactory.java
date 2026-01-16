@@ -35,11 +35,19 @@ public class FeignMockToolWindowFactory implements ToolWindowFactory {
         toolWindow.getContentManager().addContent(launchParamContent);
 
         // Add GitHub link to the tool window title actions
-        toolWindow.setTitleActions(List.of(new AnAction("GitHub", "Visit GitHub repository", AllIcons.Vcs.Vendors.Github) {
-            @Override
-            public void actionPerformed(@NotNull AnActionEvent e) {
-                BrowserUtil.browse("https://github.com/lizhiwei88/feign-client-mock-plugin");
-            }
-        }));
+        toolWindow.setTitleActions(List.of(
+                new AnAction("Refresh", "Refresh feign mock data", AllIcons.Actions.Refresh) {
+                    @Override
+                    public void actionPerformed(@NotNull AnActionEvent e) {
+                        launchParamTab.refreshTree();
+                    }
+                },
+                new AnAction("GitHub", "Visit GitHub repository", AllIcons.Vcs.Vendors.Github) {
+                    @Override
+                    public void actionPerformed(@NotNull AnActionEvent e) {
+                        BrowserUtil.browse("https://github.com/lizhiwei88/feign-client-mock-plugin");
+                    }
+                }
+        ));
     }
 }

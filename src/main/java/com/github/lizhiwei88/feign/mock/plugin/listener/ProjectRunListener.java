@@ -28,15 +28,12 @@ public class ProjectRunListener implements ExecutionListener {
 
         // 尝试关联 Debug Session
         try {
-            if (env.getProject() != null) {
-                XDebuggerManager manager = XDebuggerManager.getInstance(env.getProject());
-                if (manager != null) {
-                    for (XDebugSession session : manager.getDebugSessions()) {
-                        if (session.getRunContentDescriptor() != null &&
-                            session.getRunContentDescriptor().getProcessHandler() == handler) {
-                            FeignMockDebugListener.attach(session);
-                            break;
-                        }
+            XDebuggerManager manager = XDebuggerManager.getInstance(env.getProject());
+            if (manager != null) {
+                for (XDebugSession session : manager.getDebugSessions()) {
+                    if (session.getRunContentDescriptor().getProcessHandler() == handler) {
+                        FeignMockDebugListener.attach(session);
+                        break;
                     }
                 }
             }
@@ -51,6 +48,7 @@ public class ProjectRunListener implements ExecutionListener {
             public void run(@NotNull ProgressIndicator indicator) {
                 FeignMockRuntimeManager.getInstance(env.getProject()).startMonitoring(indicator);
             }
+
             @Override
             public void onThrowable(@NotNull Throwable error) {
                 log.error("Monitoring task failed", error);

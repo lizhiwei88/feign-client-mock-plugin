@@ -22,6 +22,9 @@ public class MockDataGenerator {
     private static final int MAX_DEPTH = 3;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
 
+    private MockDataGenerator() {
+    }
+
     public static String generateJson(@NotNull PsiType type) {
         Object data = generateData(type, 0);
         return GSON.toJson(data);
@@ -32,8 +35,8 @@ public class MockDataGenerator {
         if (depth > MAX_DEPTH) return null;
 
         // 1. Array
-        if (type instanceof PsiArrayType) {
-            PsiType componentType = ((PsiArrayType) type).getComponentType();
+        if (type instanceof PsiArrayType psiArrayType) {
+            PsiType componentType = psiArrayType.getComponentType();
             return Collections.singletonList(generateData(componentType, depth + 1));
         }
 
@@ -42,7 +45,8 @@ public class MockDataGenerator {
         if (isNumeric(type)) return 0;
         if (type.equalsToText("java.lang.String")) return "string";
         if (type.equalsToText("java.lang.Character")) return "a";
-        if (type.equalsToText("java.util.Date") || type.equalsToText("java.time.LocalDateTime") || type.equalsToText("java.time.LocalDate")) {
+        if (type.equalsToText("java.util.Date") || type.equalsToText("java.time.LocalDateTime")
+                || type.equalsToText("java.time.LocalDate")) {
             return "2026-01-01 12:00:00";
         }
         if (type.equalsToText("java.math.BigDecimal")) return new BigDecimal("0.00");
@@ -84,23 +88,20 @@ public class MockDataGenerator {
         Map<String, Object> objectMap = new LinkedHashMap<>();
         PsiField[] fields = psiClass.getAllFields();
         for (PsiField field : fields) {
-            if (field.hasModifierProperty(PsiModifier.STATIC) || field.hasModifierProperty(PsiModifier.TRANSIENT)) {
-                continue;
-            }
+            // Check for static or transient modifiers
+            if (!field.hasModifierProperty(PsiModifier.STATIC) && !field.hasModifierProperty(PsiModifier.TRANSIENT)) {
+                PsiType fieldType = field.getType();
+                // Resolve generics
+                if (type instanceof PsiClassType psiClassType) {
+                    PsiSubstitutor substitutor = psiClassType.resolveGenerics().getSubstitutor();
+                    fieldType = substitutor.substitute(fieldType);
+                }
 
-            PsiType fieldType = field.getType();
-            // Resolve generics
-            if (type instanceof PsiClassType) {
-                PsiSubstitutor substitutor = ((PsiClassType) type).resolveGenerics().getSubstitutor();
-                fieldType = substitutor.substitute(fieldType);
+                // Simple recursion check
+                if (fieldType == null || !fieldType.equals(type) || depth <= 0) {
+                    objectMap.put(field.getName(), generateData(fieldType, depth + 1));
+                }
             }
-
-            // Simple recursion check
-            if (fieldType != null && fieldType.equals(type) && depth > 0) {
-                continue;
-            }
-
-            objectMap.put(field.getName(), generateData(fieldType, depth + 1));
         }
 
         return objectMap;
@@ -116,16 +117,16 @@ public class MockDataGenerator {
     }
 
     private static PsiType getCollectionElementType(PsiType type) {
-        if (type instanceof PsiClassType) {
-            PsiType[] parameters = ((PsiClassType) type).getParameters();
+        if (type instanceof PsiClassType psiClassType) {
+            PsiType[] parameters = psiClassType.getParameters();
             if (parameters.length > 0) return parameters[0];
         }
         return null;
     }
 
     private static PsiType getMapValueType(PsiType type) {
-        if (type instanceof PsiClassType) {
-            PsiType[] parameters = ((PsiClassType) type).getParameters();
+        if (type instanceof PsiClassType psiClassType) {
+            PsiType[] parameters = psiClassType.getParameters();
             if (parameters.length > 1) return parameters[1];
         }
         return null;
@@ -148,4 +149,3 @@ public class MockDataGenerator {
         return qName.startsWith("java.") || qName.startsWith("javax.");
     }
 }
-

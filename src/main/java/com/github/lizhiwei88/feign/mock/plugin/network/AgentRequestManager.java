@@ -102,7 +102,7 @@ public class AgentRequestManager {
                     log.info("Replaying Update for: " + signature);
                     result = AgentHttpClient.sendUpdate(project, signature, currentJson);
                 } else {
-                    // It does not exist, so it was a delete
+                    // It does not exist, so it was a deleted
                     log.info("Replaying Clear for: " + signature);
                     result = AgentHttpClient.sendClear(project, signature);
                 }

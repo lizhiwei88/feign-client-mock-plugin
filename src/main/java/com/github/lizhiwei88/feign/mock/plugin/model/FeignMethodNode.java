@@ -2,6 +2,8 @@ package com.github.lizhiwei88.feign.mock.plugin.model;
 
 import com.github.lizhiwei88.feign.mock.plugin.settings.FeignMockData;
 import com.intellij.psi.PsiMethod;
+import com.intellij.psi.SmartPointerManager;
+import com.intellij.psi.SmartPsiElementPointer;
 
 import java.util.Arrays;
 import java.util.Objects;
@@ -15,13 +17,15 @@ import java.util.Objects;
  */
 public class FeignMethodNode {
 
-    private final PsiMethod psiMethod;
+    private final SmartPsiElementPointer<PsiMethod> psiMethodPointer;
     private final String signature;
+    private final String methodName;
 
     private String mockData;
 
     public FeignMethodNode(PsiMethod method) {
-        this.psiMethod = method;
+        this.psiMethodPointer = SmartPointerManager.getInstance(method.getProject()).createSmartPsiElementPointer(method);
+        this.methodName = method.getName();
         this.signature = Objects.requireNonNull(method.getContainingClass()).getQualifiedName() + "#" + method.getName() + "(" +
                 String.join(",", Arrays.stream(method.getParameterList().getParameters())
                         .map(param -> {
@@ -39,7 +43,7 @@ public class FeignMethodNode {
 
     @Override
     public String toString() {
-        return psiMethod.getName();
+        return methodName;
     }
 
     public String getSignature() {
@@ -55,6 +59,7 @@ public class FeignMethodNode {
     }
 
     public PsiMethod getPsiMethod() {
-        return psiMethod;
+        PsiMethod element = psiMethodPointer.getElement();
+        return (element != null && element.isValid()) ? element : null;
     }
 }
