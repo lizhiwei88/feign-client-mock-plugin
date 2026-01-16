@@ -59,7 +59,10 @@ public class FeignMethodNode {
     }
 
     public PsiMethod getPsiMethod() {
-        PsiMethod element = psiMethodPointer.getElement();
-        return (element != null && element.isValid()) ? element : null;
+        PsiMethod method = psiMethodPointer.getElement();
+        if (method != null && method.isValid()) {
+            return method;
+        }
+        return null;
     }
 }

@@ -61,6 +61,10 @@ public class FeignMockTab extends JBPanel<FeignMockTab> implements Disposable {
     }
 
     public void refreshTree() {
+        refreshTree(null);
+    }
+
+    public void refreshTree(Runnable onComplete) {
         // 显示加载态
         feignTree.setPaintBusy(true);
 
@@ -81,8 +85,16 @@ public class FeignMockTab extends JBPanel<FeignMockTab> implements Disposable {
                     }
                     feignTree.setModel(new DefaultTreeModel(root));
                     feignTree.getEmptyText().setText("No feign clients found");
+
+                    if (onComplete != null) {
+                        onComplete.run();
+                    }
                 })
                 .submit(AppExecutorUtil.getAppExecutorService());
+    }
+
+    public boolean selectMethod(com.intellij.psi.PsiMethod method) {
+        return feignTree.selectMethod(method);
     }
 
     @Override

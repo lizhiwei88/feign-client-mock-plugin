@@ -67,11 +67,37 @@ public class FeignClientTree extends Tree {
     public void setOnMethodSelected(Consumer<DefaultMutableTreeNode> listener) {
         addTreeSelectionListener(e -> {
             Object lastPathComponent = getLastSelectedPathComponent();
-            if (lastPathComponent instanceof DefaultMutableTreeNode selectedNode
-                && selectedNode.getUserObject() instanceof FeignMethodNode) {
+            if (lastPathComponent instanceof DefaultMutableTreeNode selectedNode) {
                 listener.accept(selectedNode);
+            } else {
+                listener.accept(null);
             }
         });
     }
-}
 
+    public boolean selectMethod(PsiMethod targetMethod) {
+        DefaultTreeModel model = (DefaultTreeModel) getModel();
+        DefaultMutableTreeNode root = (DefaultMutableTreeNode) model.getRoot();
+
+        // 遍历树节点寻找目标方法
+        int clientCount = root.getChildCount();
+        for (int i = 0; i < clientCount; i++) {
+            DefaultMutableTreeNode clientNode = (DefaultMutableTreeNode) root.getChildAt(i);
+            int methodCount = clientNode.getChildCount();
+            for (int j = 0; j < methodCount; j++) {
+                DefaultMutableTreeNode methodNode = (DefaultMutableTreeNode) clientNode.getChildAt(j);
+                if (methodNode.getUserObject() instanceof FeignMethodNode node) {
+                    PsiMethod psiMethod = node.getPsiMethod();
+                    // 使用 Manager 判断元素是否相等
+                    if (psiMethod != null && psiMethod.getManager().areElementsEquivalent(psiMethod, targetMethod)) {
+                        TreePath path = new TreePath(methodNode.getPath());
+                        setSelectionPath(path);
+                        scrollPathToVisible(path);
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+}

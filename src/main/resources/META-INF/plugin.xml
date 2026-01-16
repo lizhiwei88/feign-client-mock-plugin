@@ -34,6 +34,14 @@
                            isLogByDefault="false"
                            title="Feign client mock Notifications"/>
     </extensions>
+    <actions>
+        <action id="com.github.lizhiwei88.feign.mock.plugin.actions.JumpToFeignMockAction"
+                class="com.github.lizhiwei88.feign.mock.plugin.actions.JumpToFeignMockAction"
+                text="Jump to Feign Mock"
+                description="Navigate to Feign Mock tool window">
+            <add-to-group group-id="EditorPopupMenu" anchor="after" relative-to-action="GoToDeclaration"/>
+        </action>
+    </actions>
     <projectListeners>
         <listener class="com.github.lizhiwei88.feign.mock.plugin.listener.ProjectRunListener" topic="com.intellij.execution.ExecutionListener"/>
         <listener class="com.github.lizhiwei88.feign.mock.plugin.listener.FeignMockDebugListener" topic="com.intellij.xdebugger.XDebuggerManagerListener"/>
