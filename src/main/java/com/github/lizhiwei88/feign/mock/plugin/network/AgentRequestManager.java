@@ -2,10 +2,10 @@ package com.github.lizhiwei88.feign.mock.plugin.network;
 
 import com.github.lizhiwei88.feign.mock.plugin.settings.FeignMockData;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.project.Project;
 import com.intellij.xdebugger.XDebugSession;
 import com.intellij.xdebugger.XDebuggerManager;
-import com.intellij.openapi.diagnostic.Logger;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
