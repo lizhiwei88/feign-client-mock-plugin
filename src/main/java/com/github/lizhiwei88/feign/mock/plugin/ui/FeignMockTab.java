@@ -14,9 +14,19 @@ import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.treeStructure.Tree;
 import com.intellij.util.concurrency.AppExecutorUtil;
 import com.intellij.util.ui.JBUI;
+import com.intellij.icons.AllIcons;
+import com.intellij.openapi.actionSystem.ActionManager;
+import com.intellij.openapi.actionSystem.ActionPopupMenu;
+import com.intellij.openapi.actionSystem.AnAction;
+import com.intellij.openapi.actionSystem.AnActionEvent;
+import com.intellij.openapi.actionSystem.DefaultActionGroup;
+import com.intellij.psi.PsiMethod;
+import com.intellij.ui.PopupHandler;
+import org.jetbrains.annotations.NotNull;
 
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
+import javax.swing.tree.TreePath;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -51,6 +61,37 @@ public class FeignMockTab extends JBPanel<FeignMockTab> implements Disposable {
         feignTree = new Tree(treeModel);
         // 设置自定义渲染器
         feignTree.setCellRenderer(new NoSelectionTreeCellRenderer());
+
+        // 添加右键菜单
+        feignTree.addMouseListener(new PopupHandler() {
+            @Override
+            public void invokePopup(Component comp, int x, int y) {
+                TreePath path = feignTree.getPathForLocation(x, y);
+                if (path == null) return;
+
+                // 选中当前点击的节点
+                feignTree.setSelectionPath(path);
+
+                DefaultMutableTreeNode node = (DefaultMutableTreeNode) path.getLastPathComponent();
+                if (node.getUserObject() instanceof FeignMethodNode methodNode) {
+                    DefaultActionGroup group = new DefaultActionGroup();
+                    group.add(new AnAction("Jump to Source", "Navigate to source code", AllIcons.Actions.EditSource) {
+                        @Override
+                        public void actionPerformed(@NotNull AnActionEvent e) {
+                            PsiMethod method = methodNode.getPsiMethod();
+                            if (method != null && method.canNavigate()) {
+                                method.navigate(true);
+                            }
+                        }
+                    });
+
+                    ActionPopupMenu popupMenu = ActionManager.getInstance()
+                            .createActionPopupMenu("FeignMockTabTreePopup", group);
+                    popupMenu.getComponent().show(comp, x, y);
+                }
+            }
+        });
+
         splitter.setFirstComponent(new JBScrollPane(feignTree));
         // JSON 编辑器 (核心：指定 JsonLanguage)
         feignMockJsonPanel = new FeignMockJsonPanel(project, feignTree);

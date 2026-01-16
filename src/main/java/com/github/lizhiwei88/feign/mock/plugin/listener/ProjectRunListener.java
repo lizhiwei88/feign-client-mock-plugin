@@ -7,6 +7,8 @@ import com.intellij.execution.runners.ExecutionEnvironment;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.Task;
+import com.intellij.xdebugger.XDebugSession;
+import com.intellij.xdebugger.XDebuggerManager;
 import org.jetbrains.annotations.NotNull;
 
 /**
@@ -23,6 +25,24 @@ public class ProjectRunListener implements ExecutionListener {
     @Override
     public void processStarted(@NotNull String executorId, @NotNull ExecutionEnvironment env, @NotNull ProcessHandler handler) {
         log.info("项目开始运行: " + env.getRunProfile().getName());
+
+        // 尝试关联 Debug Session
+        try {
+            if (env.getProject() != null) {
+                XDebuggerManager manager = XDebuggerManager.getInstance(env.getProject());
+                if (manager != null) {
+                    for (XDebugSession session : manager.getDebugSessions()) {
+                        if (session.getRunContentDescriptor() != null &&
+                            session.getRunContentDescriptor().getProcessHandler() == handler) {
+                            FeignMockDebugListener.attach(session);
+                            break;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // 忽略可能的类缺失或非Debug环境错误
+        }
 
         // 启动后台线程轮询 ping 接口
         // 使用后台任务加载数据
@@ -45,4 +65,3 @@ public class ProjectRunListener implements ExecutionListener {
         FeignMockRuntimeManager.getInstance(env.getProject()).stopMonitoring();
     }
 }
-

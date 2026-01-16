@@ -1,6 +1,6 @@
 package com.github.lizhiwei88.feign.mock.plugin.common;
 
-import com.github.lizhiwei88.feign.mock.plugin.network.AgentHttpClient;
+import com.github.lizhiwei88.feign.mock.plugin.network.AgentRequestManager;
 import com.github.lizhiwei88.feign.mock.plugin.settings.FeignMockData;
 import com.github.lizhiwei88.feign.mock.plugin.settings.FeignMockSettingFileReload;
 import com.intellij.openapi.components.Service;
@@ -62,7 +62,7 @@ public final class FeignMockRuntimeManager {
             }
 
             log.info("等待服务启动中... (" + (i + 1) + "/" + maxRetry + ")");
-            String result = AgentHttpClient.sendPing(project);
+            String result = AgentRequestManager.sendPing(project);
             log.info("服务状态: " + result);
 
             if ("pong".equals(result)) {
@@ -97,9 +97,8 @@ public final class FeignMockRuntimeManager {
                 return;
             }
             log.debug("发送数据中...");
-            String result = AgentHttpClient.sendUpdate(project, signature, json);
+            String result = AgentRequestManager.sendUpdate(project, signature, json);
             log.debug("发送结果: " + result);
         });
     }
 }
-

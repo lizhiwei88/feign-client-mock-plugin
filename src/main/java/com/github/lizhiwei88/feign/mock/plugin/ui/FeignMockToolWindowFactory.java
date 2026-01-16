@@ -5,7 +5,13 @@ import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.ToolWindowFactory;
 import com.intellij.ui.content.Content;
 import com.intellij.ui.content.ContentFactory;
+import com.intellij.ide.BrowserUtil;
+import com.intellij.icons.AllIcons;
+import com.intellij.openapi.actionSystem.AnAction;
+import com.intellij.openapi.actionSystem.AnActionEvent;
 import org.jetbrains.annotations.NotNull;
+
+import java.util.List;
 
 /**
  * FeignMockToolWindowFactory 工具窗口工厂
@@ -27,5 +33,13 @@ public class FeignMockToolWindowFactory implements ToolWindowFactory {
 
         // 将所有标签页添加到工具窗口
         toolWindow.getContentManager().addContent(launchParamContent);
+
+        // Add GitHub link to the tool window title actions
+        toolWindow.setTitleActions(List.of(new AnAction("GitHub", "Visit GitHub repository", AllIcons.Vcs.Vendors.Github) {
+            @Override
+            public void actionPerformed(@NotNull AnActionEvent e) {
+                BrowserUtil.browse("https://github.com/lizhiwei88/feign-client-mock-plugin");
+            }
+        }));
     }
 }

@@ -53,4 +53,8 @@ public class FeignMethodNode {
     public void setMockData(String mockData) {
         this.mockData = mockData;
     }
+
+    public PsiMethod getPsiMethod() {
+        return psiMethod;
+    }
 }

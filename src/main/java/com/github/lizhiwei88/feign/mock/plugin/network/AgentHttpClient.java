@@ -2,6 +2,7 @@ package com.github.lizhiwei88.feign.mock.plugin.network;
 
 import com.github.lizhiwei88.feign.mock.plugin.settings.FeignMockSettings;
 import com.intellij.openapi.project.Project;
+import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.methods.HttpPost;
@@ -21,6 +22,15 @@ import java.util.Objects;
  * @since 2025/12/25
  */
 public class AgentHttpClient {
+
+    // 配置超时时间 (单位: 毫秒)
+    // ConnectTimeout: 2秒连接超时
+    // SocketTimeout: 3秒读取超时 (防止应用在断点或处理慢时卡住插件后台线程)
+    private static final RequestConfig REQUEST_CONFIG = RequestConfig.custom()
+            .setConnectTimeout(2000)
+            .setConnectionRequestTimeout(2000)
+            .setSocketTimeout(3000)
+            .build();
 
     /**
      * 发送 update 请求（POST）
@@ -49,6 +59,7 @@ public class AgentHttpClient {
         String url = "http://localhost:" + port + "/" + api;
         try (CloseableHttpClient client = HttpClients.createDefault()) {
             HttpPost post = new HttpPost(url);
+            post.setConfig(REQUEST_CONFIG);
             String cleanedJson = cleanJsonFormatting(json);
             String payload = String.format("{\"methodSignature\":\"%s\", \"json\":\"%s\"}", signature, cleanedJson == null ? "" : cleanedJson.replace("\"", "\\\""));
             post.setEntity(new StringEntity(payload, StandardCharsets.UTF_8));
@@ -67,6 +78,7 @@ public class AgentHttpClient {
         String url = "http://localhost:" + port + "/" + api;
         try (CloseableHttpClient client = HttpClients.createDefault()) {
             HttpGet get = new HttpGet(url);
+            get.setConfig(REQUEST_CONFIG);
             try (CloseableHttpResponse response = client.execute(get)) {
                 return EntityUtils.toString(response.getEntity(), "UTF-8");
             }

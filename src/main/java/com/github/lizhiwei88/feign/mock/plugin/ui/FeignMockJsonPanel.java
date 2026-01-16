@@ -3,12 +3,15 @@ package com.github.lizhiwei88.feign.mock.plugin.ui;
 import com.github.lizhiwei88.feign.mock.plugin.common.FeignMockRuntimeManager;
 import com.github.lizhiwei88.feign.mock.plugin.common.StartupStatus;
 import com.github.lizhiwei88.feign.mock.plugin.model.FeignMethodNode;
-import com.github.lizhiwei88.feign.mock.plugin.network.AgentHttpClient;
+import com.github.lizhiwei88.feign.mock.plugin.network.AgentRequestManager;
 import com.github.lizhiwei88.feign.mock.plugin.notifications.NotificationUtil;
 import com.github.lizhiwei88.feign.mock.plugin.settings.FeignMockData;
+import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.editor.event.DocumentEvent;
 import com.intellij.openapi.editor.event.DocumentListener;
+import com.intellij.openapi.progress.ProgressIndicator;
+import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.ui.components.JBPanel;
 import com.intellij.ui.treeStructure.Tree;
@@ -88,48 +91,82 @@ public class FeignMockJsonPanel extends JBPanel<FeignMockJsonPanel> {
         if (!cleanFlag) {
             json = jsonEditorPanel.getJsonEditor().getText();
         }
+        final String finalJson = json;
+
         // 2.获取当前tree节点
         DefaultMutableTreeNode selectedNode = (DefaultMutableTreeNode) feignTree.getLastSelectedPathComponent();
         if (selectedNode == null || !(selectedNode.getUserObject() instanceof FeignMethodNode nodeData)) {
             return;
         }
-        // 3.写入本地配置
-        if (Objects.isNull(json) || json.isBlank()) {
+
+        // 3. 处理请求逻辑 (异步化)
+        if (Objects.isNull(finalJson) || finalJson.isBlank()) {
             if (StringUtils.isNotBlank(nodeData.getMockData())) {
                 FeignMockData.getInstance(project).remove(nodeData.getSignature());
+
                 if (FeignMockRuntimeManager.getInstance(project).getStatus() == StartupStatus.RUNNING) {
-                    log.info( "发送数据中...");
-                    String result = AgentHttpClient.sendClear(project, nodeData.getSignature());
-                    log.info( "发送结果: " + result);
-                    if (!Objects.equals("Deleted", result)) {
-                        // 提示信息
-                        NotificationUtil.showError(project, "Apply failed!");
-                        return;
-                    }
+                    new Task.Backgroundable(project, "Clearing mock data...", true) {
+                        @Override
+                        public void run(@NotNull ProgressIndicator indicator) {
+                            log.info("发送清除请求中...");
+                            String result = AgentRequestManager.sendClear(project, nodeData.getSignature());
+                            log.info("发送结果: " + result);
+
+                            ApplicationManager.getApplication().invokeLater(() -> {
+                                if (!Objects.equals("Deleted", result) && !AgentRequestManager.STATUS_SUSPENDED.equals(result)) {
+                                    NotificationUtil.showError(project, "Apply failed!");
+                                } else {
+                                    // 成功或挂起后更新UI
+                                    updateUiAfterClear(nodeData);
+                                }
+                            });
+                        }
+                    }.queue();
+                    return; // 异步执行，直接返回
                 }
             }
-            jsonEditorPanel.getJsonEditor().setText(null);
-            nodeData.setMockData(null);
-            updateButtonStatus(nodeData.getMockData(), json);
-            // 重绘树以更新图标
-            feignTree.repaint();
+            // 如果不需要发请求(没启动或本地也没数据)，直接更新UI
+            updateUiAfterClear(nodeData);
             return;
         }
-        // 更新数据
-        FeignMockData.getInstance(project).put(nodeData.getSignature(), json);
+
+        // 更新数据请求
+        FeignMockData.getInstance(project).put(nodeData.getSignature(), finalJson);
         if (FeignMockRuntimeManager.getInstance(project).getStatus() == StartupStatus.RUNNING) {
-            log.info( "发送数据中...");
-            String result = AgentHttpClient.sendUpdate(project, nodeData.getSignature(), json);
-            log.info( "发送结果: " + result);
-            if (!Objects.equals("OK", result)) {
-                // 提示信息
-                NotificationUtil.showError(project, "Apply failed!");
-                return;
-            }
+            new Task.Backgroundable(project, "Updating mock data...", true) {
+                @Override
+                public void run(@NotNull ProgressIndicator indicator) {
+                    log.info("发送更新请求中...");
+                    String result = AgentRequestManager.sendUpdate(project, nodeData.getSignature(), finalJson);
+                    log.info("发送结果: " + result);
+
+                    ApplicationManager.getApplication().invokeLater(() -> {
+                        if (!Objects.equals("OK", result) && !AgentRequestManager.STATUS_SUSPENDED.equals(result)) {
+                            NotificationUtil.showError(project, "Apply failed!");
+                        } else {
+                            // 成功或挂起后更新UI
+                            updateUiAfterUpdate(nodeData, finalJson);
+                        }
+                    });
+                }
+            }.queue();
+            return; // 异步执行
         }
+
+        // 如果服务没启动，直接更新UI
+        updateUiAfterUpdate(nodeData, finalJson);
+    }
+
+    private void updateUiAfterClear(FeignMethodNode nodeData) {
+        jsonEditorPanel.getJsonEditor().setText(null);
+        nodeData.setMockData(null);
+        updateButtonStatus(nodeData.getMockData(), null);
+        feignTree.repaint();
+    }
+
+    private void updateUiAfterUpdate(FeignMethodNode nodeData, String json) {
         nodeData.setMockData(json);
         updateButtonStatus(nodeData.getMockData(), json);
-        // 重绘树以更新图标
         feignTree.repaint();
     }
 

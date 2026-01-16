@@ -36,5 +36,6 @@
     </extensions>
     <projectListeners>
         <listener class="com.github.lizhiwei88.feign.mock.plugin.listener.ProjectRunListener" topic="com.intellij.execution.ExecutionListener"/>
+        <listener class="com.github.lizhiwei88.feign.mock.plugin.listener.FeignMockDebugListener" topic="com.intellij.xdebugger.XDebuggerManagerListener"/>
     </projectListeners>
 </idea-plugin>
