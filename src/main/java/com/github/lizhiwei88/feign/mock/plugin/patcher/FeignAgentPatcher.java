@@ -37,6 +37,11 @@ public class FeignAgentPatcher extends JavaProgramPatcher {
 
         if (project == null) return;
 
+        // 检查是否包含 Spring 相关依赖，如果没有则不注入 Agent
+        if (!isSpringProject(javaParameters)) {
+            return;
+        }
+
         // 2. 提取并获取 Agent Jar 的物理路径
         String agentJarPath = getAgentJarPath();
         if (agentJarPath == null) return;
@@ -60,23 +65,63 @@ public class FeignAgentPatcher extends JavaProgramPatcher {
      */
     private String getAgentJarPath() {
         try {
-            // 在 IDEA 的插件配置目录创建一个临时文件
-            File pluginDir = new File(PathManager.getPluginsPath(), "feign-mock-helper");
-            if (!pluginDir.exists()) pluginDir.mkdirs();
+            // 使用 SystemPath 而不是 PluginsPath，避免 macOS 下的权限问题
+            // system 目录通常位于 ~/Library/Caches/JetBrains/IntelliJIdea.../system (macOS)
+            File baseDir = new File(PathManager.getSystemPath(), "feign-mock-helper");
+            if (!baseDir.exists()) {
+                if (!baseDir.mkdirs()) {
+                    log.warn("Could not create directory: " + baseDir.getAbsolutePath());
+                    // 如果创建失败，尝试使用系统临时目录
+                    baseDir = new File(System.getProperty("java.io.tmpdir"), "feign-mock-helper");
+                    if (!baseDir.exists()) baseDir.mkdirs();
+                }
+            }
 
-            File agentJar = new File(pluginDir, "feign-client-mock-agent.jar");
+            File agentJar = new File(baseDir, "feign-client-mock-agent.jar");
+            String resourcePath = "/bin/feign-client-mock-agent-1.0.0.jar";
 
             // 每次启动都尝试覆盖，确保 Agent 是最新版
-            try (InputStream is = getClass().getResourceAsStream("/bin/feign-client-mock-agent-1.0.0.jar");
-                 FileOutputStream os = new FileOutputStream(agentJar)) {
-                if (is == null) return null;
-                FileUtil.copy(is, os);
+            try (InputStream is = getClass().getResourceAsStream(resourcePath)) {
+                if (is == null) {
+                    log.error("Resource not found: " + resourcePath);
+                    return null;
+                }
+
+                // 在 Windows 上，如果文件被占用，FileOutputStream 会抛出异常
+                // 我们捕获这个异常，如果文件已存在，则复用旧文件
+                try (FileOutputStream os = new FileOutputStream(agentJar)) {
+                    FileUtil.copy(is, os);
+                } catch (java.io.IOException e) {
+                    if (agentJar.exists()) {
+                        log.warn("Agent jar is in use (cannot overwrite), utilizing existing file: " + agentJar.getAbsolutePath());
+                    } else {
+                        // 如果文件不存在且无法写入，那就是真出错了
+                        throw e;
+                    }
+                }
             }
             return agentJar.getAbsolutePath();
         } catch (Exception e) {
+            log.error("Failed to copy agent jar", e);
             e.printStackTrace();
             return null;
         }
+    }
+
+    /**
+     * 简单的通过 Classpath 检查是否包含 Spring 核心包
+     */
+    private boolean isSpringProject(JavaParameters javaParameters) {
+        try {
+            for (String path : javaParameters.getClassPath().getPathList()) {
+                if (path.contains("spring-core") || path.contains("spring-boot")) {
+                    return true;
+                }
+            }
+        } catch (Exception e) {
+            // 忽略检查异常
+        }
+        return false;
     }
 
     private void addOpensForJava17(JavaParameters javaParameters) {

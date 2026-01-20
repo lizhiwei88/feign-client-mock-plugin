@@ -18,7 +18,8 @@
          Read more: https://plugins.jetbrains.com/docs/intellij/plugin-compatibility.html -->
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.java</depends>
-    <depends>com.intellij.spring</depends>
+    <depends>com.intellij.modules.json</depends>
+<!--    <depends>com.intellij.spring</depends>-->
 
     <!-- Extension points defined by the plugin.
          Read more: https://plugins.jetbrains.com/docs/intellij/plugin-extension-points.html -->
@@ -31,8 +32,7 @@
         <java.programPatcher implementation="com.github.lizhiwei88.feign.mock.plugin.patcher.FeignAgentPatcher"/>
         <notificationGroup id="FeignClientPluginNotificationGroup"
                            displayType="BALLOON"
-                           isLogByDefault="false"
-                           title="Feign client mock Notifications"/>
+                           isLogByDefault="false"/>
     </extensions>
     <actions>
         <action id="com.github.lizhiwei88.feign.mock.plugin.actions.JumpToFeignMockAction"
