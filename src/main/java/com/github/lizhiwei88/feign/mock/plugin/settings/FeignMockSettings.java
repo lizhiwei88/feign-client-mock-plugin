@@ -11,8 +11,13 @@ import org.jetbrains.annotations.Nullable;
 /**
  * FeignMockSettings 持久化设置
  *
+ * <p>关键变更（JMX 迁移）：移除了 {@code lastKnownPort} 字段，
+ * JMX URL 由 Agent 通过 stdout 协议行动态输出，不再需要持久化端口。</p>
+ *
+ * <p>当前为空壳预留，后续可扩展为 Mock 开关、全局配置等。</p>
+ *
  * @author lizhiwei
- * @version 1.0
+ * @version 1.1
  * @since 2025/12/25
  */
 @Service(Service.Level.PROJECT)
@@ -20,7 +25,7 @@ import org.jetbrains.annotations.Nullable;
 public final class FeignMockSettings implements PersistentStateComponent<FeignMockSettings.State> {
 
     public static class State {
-        public int lastKnownPort = -1;
+        // 预留字段，当前无持久化内容
     }
 
     private State myState = new State();

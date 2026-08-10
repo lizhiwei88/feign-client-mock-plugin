@@ -1,7 +1,6 @@
 package com.github.lizhiwei88.feign.mock.plugin.ui.json;
 
 import com.github.lizhiwei88.feign.mock.plugin.common.FeignMockRuntimeManager;
-import com.github.lizhiwei88.feign.mock.plugin.common.StartupStatus;
 import com.github.lizhiwei88.feign.mock.plugin.model.FeignMethodNode;
 import com.github.lizhiwei88.feign.mock.plugin.network.AgentRequestManager;
 import com.github.lizhiwei88.feign.mock.plugin.notifications.NotificationUtil;
@@ -52,8 +51,7 @@ public class FeignMockJsonPanel extends JBPanel<FeignMockJsonPanel> {
         this.applyButton = new JButton("Apply");
         this.cleanButton = new JButton("Clean");
         this.applyButton.setEnabled(false);
-        this.cleanButton.setEnabled(false);
-        cleanButton.setEnabled(false);
+       this.cleanButton.setEnabled(false);
         JBPanel buttonPanel = new JBPanel<>(new FlowLayout(FlowLayout.RIGHT, 10, 10));
         buttonPanel.add(applyButton);
         buttonPanel.add(cleanButton);
@@ -86,6 +84,8 @@ public class FeignMockJsonPanel extends JBPanel<FeignMockJsonPanel> {
     }
 
     private void processJsonText(boolean cleanFlag) {
+       FeignMockRuntimeManager runtimeManager = FeignMockRuntimeManager.getInstance(project);
+
         // 1.获取json数据
         String json = null;
         if (!cleanFlag) {
@@ -104,17 +104,19 @@ public class FeignMockJsonPanel extends JBPanel<FeignMockJsonPanel> {
             if (StringUtils.isNotBlank(nodeData.getMockData())) {
                 FeignMockData.getInstance(project).remove(nodeData.getSignature());
 
-                if (FeignMockRuntimeManager.getInstance(project).getStatus() == StartupStatus.RUNNING) {
+                if (runtimeManager.isMockEnabled() && runtimeManager.getStatus().isJmxConnected()) {
                     new Task.Backgroundable(project, "Clearing mock data...", true) {
                         @Override
                         public void run(@NotNull ProgressIndicator indicator) {
                             log.info("发送清除请求中...");
+                            log.info("Sending clear request...");
                             String result = AgentRequestManager.sendClear(project, nodeData.getSignature());
-                            log.info("发送结果: " + result);
+                           log.info("Result: " + result);
 
                             ApplicationManager.getApplication().invokeLater(() -> {
-                                if (!Objects.equals("Deleted", result) && !AgentRequestManager.STATUS_SUSPENDED.equals(result)) {
-                                    NotificationUtil.showError(project, "Apply failed!");
+                               if (!Objects.equals("OK", result) && !Objects.equals("Not Found", result)
+                                       && !AgentRequestManager.STATUS_SUSPENDED.equals(result)) {
+                                   NotificationUtil.showError(project, "Clean failed!");
                                 } else {
                                     // 成功或挂起后更新UI
                                     updateUiAfterClear(nodeData);
@@ -132,13 +134,14 @@ public class FeignMockJsonPanel extends JBPanel<FeignMockJsonPanel> {
 
         // 更新数据请求
         FeignMockData.getInstance(project).put(nodeData.getSignature(), finalJson);
-        if (FeignMockRuntimeManager.getInstance(project).getStatus() == StartupStatus.RUNNING) {
+        if (runtimeManager.isMockEnabled() && runtimeManager.getStatus().isJmxConnected()) {
             new Task.Backgroundable(project, "Updating mock data...", true) {
                 @Override
                 public void run(@NotNull ProgressIndicator indicator) {
                     log.info("发送更新请求中...");
+                    log.info("Sending update request...");
                     String result = AgentRequestManager.sendUpdate(project, nodeData.getSignature(), finalJson);
-                    log.info("发送结果: " + result);
+                   log.info("Result: " + result);
 
                     ApplicationManager.getApplication().invokeLater(() -> {
                         if (!Objects.equals("OK", result) && !AgentRequestManager.STATUS_SUSPENDED.equals(result)) {
@@ -178,6 +181,6 @@ public class FeignMockJsonPanel extends JBPanel<FeignMockJsonPanel> {
         }
         // 如果json内容和树节点数据一致 按钮全部禁用
         applyButton.setEnabled(!Objects.equals(jsonText, mockData));
-        cleanButton.setEnabled(!jsonText.isEmpty());
+       cleanButton.setEnabled(true);
     }
 }

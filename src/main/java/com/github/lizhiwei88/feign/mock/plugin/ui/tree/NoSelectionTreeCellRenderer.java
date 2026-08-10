@@ -19,12 +19,12 @@ import java.awt.*;
 public class NoSelectionTreeCellRenderer extends DefaultTreeCellRenderer {
     private static final Icon methodSuccessIcon = AllIcons.Status.Success;
     private static final Icon methodJsonIcon = AllIcons.FileTypes.Json;
+    private static final Color TRANSPARENT = new JBColor(new Color(0, 0, 0, 0), new Color(0, 0, 0, 0));
 
     public NoSelectionTreeCellRenderer() {
         // 将渲染器内部维护的选中/非选中背景都设为透明（或与 tree 背景一致）
-        Color transparent = new JBColor(new Color(0, 0, 0, 0), new Color(0, 0, 0, 0));
-        setBackgroundSelectionColor(transparent);
-        setBackgroundNonSelectionColor(transparent);
+        setBackgroundSelectionColor(TRANSPARENT);
+        setBackgroundNonSelectionColor(TRANSPARENT);
         setBorderSelectionColor(null);
         // 如果你希望选中时文字颜色也不变，可以把 text selection color 设为非选中颜色
         setTextSelectionColor(getTextNonSelectionColor());

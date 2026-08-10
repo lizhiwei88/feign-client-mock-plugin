@@ -39,7 +39,7 @@
                 class="com.github.lizhiwei88.feign.mock.plugin.actions.JumpToFeignMockAction"
                 text="Jump to Feign Mock"
                 description="Navigate to Feign Mock tool window">
-            <add-to-group group-id="EditorPopupMenu" anchor="after" relative-to-action="GoToDeclaration"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="first"/>
         </action>
     </actions>
     <projectListeners>

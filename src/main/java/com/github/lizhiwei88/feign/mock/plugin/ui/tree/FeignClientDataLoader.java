@@ -10,6 +10,7 @@ import com.intellij.psi.PsiMethod;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Feign客户端数据加载器
@@ -32,8 +33,8 @@ public class FeignClientDataLoader {
         if (project.isDisposed()) return clientDataList;
 
         List<PsiClass> clients = FeignClientScanner.findAllFeignClients(project);
-        // 提前获取 Mock 数据中心实例
-        FeignMockData mockDataStorage = FeignMockData.getInstance(project);
+        // 批量预取全部 Mock 数据，避免逐节点查询服务
+        Map<String, String> mockDataMap = FeignMockData.getInstance(project).getAll();
 
         for (PsiClass client : clients) {
             // 增加 isValid 检查，防止 PSI 失效
@@ -42,9 +43,10 @@ public class FeignClientDataLoader {
             List<FeignMethodNode> methodNodes = Arrays.stream(client.getMethods())
                     .filter(PsiMethod::isValid) // 过滤无效方法
                     .map(method -> {
-                        FeignMethodNode node = new FeignMethodNode(method);
+                        // 先创建节点获取 signature，再从批量 map 中查询
+                        FeignMethodNode node = new FeignMethodNode(method, null);
                         // 确保数据是最新的
-                        node.setMockData(mockDataStorage.get(node.getSignature()));
+                        node.setMockData(mockDataMap.get(node.getSignature()));
                         return node;
                     })
                     .toList();

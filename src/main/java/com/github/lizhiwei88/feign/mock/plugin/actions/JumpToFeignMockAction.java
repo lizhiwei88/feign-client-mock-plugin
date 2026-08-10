@@ -41,13 +41,10 @@ public class JumpToFeignMockAction extends AnAction {
             return;
         }
 
-        PsiMethod method = resolveMethod(psiElement);
-        if (method != null && isFeignClientMethod(method)) {
-            e.getPresentation().setEnabledAndVisible(true);
-            e.getPresentation().setText("Jump to Feign Mock");
-        } else {
-            e.getPresentation().setEnabledAndVisible(false);
-        }
+        // 轻量检查：仅判断是否能解析出 PsiMethod，不做 FeignClient 注解查询
+        // FeignClient 验证推迟到 actionPerformed()，避免 update() 中的 PSI 查询导致菜单卡顿
+        PsiMethod method = resolveMethodLight(psiElement);
+        e.getPresentation().setEnabledAndVisible(method != null);
     }
 
     @Override
@@ -58,6 +55,12 @@ public class JumpToFeignMockAction extends AnAction {
 
         PsiMethod method = ReadAction.compute(() -> resolveMethod(psiElement));
         if (method == null) return;
+
+        // 在 actionPerformed 中做 FeignClient 验证（只执行一次，不影响菜单响应速度）
+        if (!ReadAction.compute(() -> isFeignClientMethod(method))) {
+            NotificationUtil.showError(project, "This method does not belong to a Feign Client interface");
+            return;
+        }
 
         ToolWindow toolWindow = ToolWindowManager.getInstance(project).getToolWindow("Feign Client Mock");
         if (toolWindow != null) {
@@ -78,6 +81,29 @@ public class JumpToFeignMockAction extends AnAction {
                 }
             });
         }
+    }
+
+    /**
+     * 轻量级方法解析，仅用于 update() 快速判断是否显示菜单项。
+     *
+     * <p>不做方法调用解析（resolveMethod() 耗时），仅检查元素类型和父节点类型。
+     * 可能产生少量误显示（非 FeignClient 方法也会显示菜单项），
+     * 但 actionPerformed() 中会做完整验证，不会导致错误操作。</p>
+     *
+     * @param element 当前 PSI 元素
+     * @return 如果元素可能是一个方法则返回非 null
+     */
+    private PsiMethod resolveMethodLight(PsiElement element) {
+        if (element instanceof PsiMethod) {
+            return (PsiMethod) element;
+        }
+        // PsiMethodCallExpression / PsiReferenceExpression 的 resolve() 耗时，
+        // 在 update() 中不做，仅在 actionPerformed() 中做完整解析。
+        // 但如果父节点是 PsiMethod，也算（光标在方法体内）
+        if (element.getParent() instanceof PsiMethod) {
+            return (PsiMethod) element.getParent();
+        }
+        return null;
     }
 
     private PsiMethod resolveMethod(PsiElement element) {

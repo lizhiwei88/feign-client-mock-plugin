@@ -17,6 +17,7 @@ import com.intellij.util.ui.JBUI;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import java.awt.*;
+import java.util.List;
 
 /**
  * FeignMockTab 主面板
@@ -69,21 +70,26 @@ public class FeignMockTab extends JBPanel<FeignMockTab> implements Disposable {
         feignTree.setPaintBusy(true);
 
         // 使用非阻塞式读取 action
-        ReadAction.nonBlocking(() -> FeignClientDataLoader.load(project))
+        ReadAction.nonBlocking(() -> {
+            // 1. 在后台线程扫描 PSI 并构建完整树结构（避免 EDT 卡顿）
+            List<FeignClientDataLoader.ClientData> clientDatas = FeignClientDataLoader.load(project);
+
+            DefaultMutableTreeNode root = new DefaultMutableTreeNode("Feign Clients");
+            for (FeignClientDataLoader.ClientData data : clientDatas) {
+                DefaultMutableTreeNode clientNode = new DefaultMutableTreeNode(data.name);
+                for (FeignMethodNode methodNode : data.methods) {
+                    clientNode.add(new DefaultMutableTreeNode(methodNode));
+                }
+                root.add(clientNode);
+            }
+            return new DefaultTreeModel(root);
+        })
                 .inSmartMode(project) // 确保索引已准备好
                 .expireWith(this) // 如果当前 UI 组件销毁，自动取消任务
-                .finishOnUiThread(ModalityState.defaultModalityState(), clientDatas -> {
-                    // --- 核心：这部分回到 UI 线程执行，负责渲染 ---
+                .finishOnUiThread(ModalityState.defaultModalityState(), treeModel -> {
+                    // --- EDT 仅执行 setModel，不构建节点 ---
                     feignTree.setPaintBusy(false);
-                    DefaultMutableTreeNode root = new DefaultMutableTreeNode("Feign Clients");
-                    for (FeignClientDataLoader.ClientData data : clientDatas) {
-                        DefaultMutableTreeNode clientNode = new DefaultMutableTreeNode(data.name);
-                        for (FeignMethodNode methodNode : data.methods) {
-                            clientNode.add(new DefaultMutableTreeNode(methodNode));
-                        }
-                        root.add(clientNode);
-                    }
-                    feignTree.setModel(new DefaultTreeModel(root));
+                    feignTree.setModel(treeModel);
                     feignTree.getEmptyText().setText("No feign clients found");
 
                     if (onComplete != null) {
