@@ -5,6 +5,7 @@ import com.github.lizhiwei88.feign.mock.plugin.common.StartupStatus;
 import com.github.lizhiwei88.feign.mock.plugin.notifications.NotificationUtil;
 import com.intellij.icons.AllIcons;
 import com.intellij.ide.BrowserUtil;
+import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.ActionUpdateThread;
@@ -45,6 +46,8 @@ import java.util.List;
  * @since 2026/07/31
  */
 public class FeignMockToolWindowFactory implements ToolWindowFactory {
+
+    private static final Logger log = Logger.getInstance(FeignMockToolWindowFactory.class);
 
     @Override
     public void createToolWindowContent(@NotNull Project project, @NotNull ToolWindow toolWindow) {
@@ -182,7 +185,10 @@ public class FeignMockToolWindowFactory implements ToolWindowFactory {
                     }
                     case CONNECTION_FAILED -> {
                         if (prevStatus[0] == StartupStatus.CONNECTING) {
+                           log.warn("Showing connection failed notification. prevStatus=" + prevStatus[0] + ", current=" + status);
                             NotificationUtil.showError(project, "Feign Mock connection failed. Please check if Agent started properly.");
+                       } else {
+                           log.info("CONNECTION_FAILED received but not shown. prevStatus=" + prevStatus[0]);
                         }
                     }
                     case DISCONNECTED -> {

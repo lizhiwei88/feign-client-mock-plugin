@@ -51,6 +51,10 @@ public class ProjectRunListener implements ExecutionListener {
         handler.addProcessListener(new ProcessListener() {
             /** 行缓冲区：onTextAvailable 文本可能分批到达，需累积完整行后再解析 */
             private final StringBuilder lineBuffer = new StringBuilder();
+           /** JMX URL 是否已捕获 */
+           private boolean jmxUrlFound = false;
+           /** Spring Boot 启动完成是否已检测到 */
+           private boolean springBootReady = false;
 
             @Override
             public void onTextAvailable(@NotNull ProcessEvent event, @NotNull Key outputType) {
@@ -75,15 +79,26 @@ public class ProjectRunListener implements ExecutionListener {
                     }
 
                     // 在完整行中查找协议前缀
-                    String jmxUrl = JmxUrlHolder.parseJmxUrl(line);
-                    if (jmxUrl != null) {
-                        log.info("Captured JMX URL: " + jmxUrl);
+                   // 始终检查 JMX URL：DevTools 热重启时新进程会输出新的 URL（不同端口）
+                   // 旧 URL 已被 onProcessStarted 清除，此处捕获新 URL 并更新 JmxUrlHolder
+                   String jmxUrl = JmxUrlHolder.parseJmxUrl(line);
+                   if (jmxUrl != null) {
+                       log.info("Captured JMX URL: " + jmxUrl);
                        JmxUrlHolder jmxUrlHolder = JmxUrlHolder.getInstance(env.getProject());
                        jmxUrlHolder.setUrl(jmxUrl);
                        jmxUrlHolder.setTrackedProcessHandler(handler);
-                        // URL 就绪后移除自身，不再监听后续 stdout
-                        handler.removeProcessListener(this);
-                        return;
+                       jmxUrlFound = true;
+                   }
+
+                   // 2. 检查 Spring Boot 启动完成（兜底：RMI Server 未就绪时，等 Spring Boot 启动后重试）
+                  //    仅在 JMX URL 已捕获时生效：非 Spring 项目不注入 Agent，无 JMX URL，此检测自然跳过
+                  if (jmxUrlFound && !springBootReady && isSpringBootStartedLine(line)) {
+                       log.info("Spring Boot started detected: " + line);
+                       springBootReady = true;
+                       FeignMockRuntimeManager.getInstance(env.getProject()).onSpringBootReady();
+                       // 两个信号都已捕获，移除 listener
+                       handler.removeProcessListener(this);
+                       return;
                     }
                 }
             }
@@ -94,7 +109,7 @@ public class ProjectRunListener implements ExecutionListener {
             XDebuggerManager manager = XDebuggerManager.getInstance(env.getProject());
             if (manager != null) {
                 for (XDebugSession session : manager.getDebugSessions()) {
-                    if (session.getRunContentDescriptor().getProcessHandler() == handler) {
+                    if (session.getDebugProcess().getProcessHandler() == handler) {
                         FeignMockDebugListener.attach(session);
                         break;
                     }
@@ -134,5 +149,16 @@ public class ProjectRunListener implements ExecutionListener {
             if (c == '\n' || c == '\r') return i;
         }
         return -1;
+    }
+
+    /**
+     * 判断是否为 Spring Boot 启动完成日志行
+     *
+     * <p>Spring Boot 启动完成时输出类似：
+     * {@code "Started Application in 3.456 seconds (process running for 4.567)"}
+     * 同时匹配 "Started"、"in"、"seconds" 三个关键词，误判率极低。</p>
+     */
+    private static boolean isSpringBootStartedLine(String line) {
+        return line.contains("Started") && line.contains("in") && line.contains("seconds");
     }
 }

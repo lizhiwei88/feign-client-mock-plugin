@@ -6,7 +6,8 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread;
 import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.CommonDataKeys;
-import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.util.Computable;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.ToolWindowManager;
@@ -53,11 +54,11 @@ public class JumpToFeignMockAction extends AnAction {
         PsiElement psiElement = e.getData(CommonDataKeys.PSI_ELEMENT);
         if (project == null || psiElement == null) return;
 
-        PsiMethod method = ReadAction.compute(() -> resolveMethod(psiElement));
+        PsiMethod method = ApplicationManager.getApplication().runReadAction((Computable<PsiMethod>) () -> resolveMethod(psiElement));
         if (method == null) return;
 
         // 在 actionPerformed 中做 FeignClient 验证（只执行一次，不影响菜单响应速度）
-        if (!ReadAction.compute(() -> isFeignClientMethod(method))) {
+        if (!ApplicationManager.getApplication().runReadAction((Computable<Boolean>) () -> isFeignClientMethod(method))) {
             NotificationUtil.showError(project, "This method does not belong to a Feign Client interface");
             return;
         }

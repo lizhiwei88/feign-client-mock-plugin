@@ -6,7 +6,7 @@ import com.intellij.icons.AllIcons;
 import com.intellij.json.JsonLanguage;
 import com.intellij.openapi.actionSystem.*;
 import com.intellij.openapi.application.ApplicationManager;
-import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.util.Computable;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.ex.EditorEx;
@@ -101,7 +101,7 @@ public class JsonEditorPanel extends JBPanel<JsonEditorPanel> {
             public void actionPerformed(@NotNull AnActionEvent e) {
                 if (currentNode != null) {
                     ApplicationManager.getApplication().executeOnPooledThread(() -> {
-                        String json = ReadAction.compute(() -> {
+                        String json = ApplicationManager.getApplication().runReadAction((Computable<String>) () -> {
                             PsiMethod method = currentNode.getPsiMethod();
                             if (method == null || !method.isValid()) return null;
                             PsiType returnType = method.getReturnType();

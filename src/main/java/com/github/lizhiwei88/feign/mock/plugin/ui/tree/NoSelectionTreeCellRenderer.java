@@ -17,7 +17,7 @@ import java.awt.*;
  * @since 2026/1/6
  */
 public class NoSelectionTreeCellRenderer extends DefaultTreeCellRenderer {
-    private static final Icon methodSuccessIcon = AllIcons.Status.Success;
+    private static final Icon methodSuccessIcon = AllIcons.RunConfigurations.TestPassed;
     private static final Icon methodJsonIcon = AllIcons.FileTypes.Json;
     private static final Color TRANSPARENT = new JBColor(new Color(0, 0, 0, 0), new Color(0, 0, 0, 0));
 

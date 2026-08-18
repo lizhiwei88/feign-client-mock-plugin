@@ -14,6 +14,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
@@ -65,6 +67,13 @@ public final class FeignMockRuntimeManager {
     /** JMX 连接状态 */
     private volatile StartupStatus status = StartupStatus.DISCONNECTED;
 
+    /** 防止重复启动连接任务（onProcessStarted 可能在 EDT 上被快速连续调用） */
+    private final AtomicBoolean connecting = new AtomicBoolean(false);
+
+    /** 自动重连轮次计数器（连接失败后静默重试，避免误报） */
+    private final AtomicInteger reconnectRounds = new AtomicInteger(0);
+    private static final int MAX_RECONNECT_ROUNDS = 2;
+
     /** Mock 开关（用户本地偏好，独立于 JMX 连接状态） */
     private volatile boolean mockEnabled = true;
 
@@ -91,7 +100,17 @@ public final class FeignMockRuntimeManager {
         return mockEnabled;
     }
 
-    public void setStatus(StartupStatus newStatus) {
+    public synchronized void setStatus(StartupStatus newStatus) {
+        StartupStatus oldStatus = this.status;
+        if (newStatus == StartupStatus.CONNECTION_FAILED && oldStatus == StartupStatus.DISCONNECTED) {
+            log.info("Skip CONNECTION_FAILED: already DISCONNECTED (process terminated)");
+            return;
+        }
+        if (newStatus == StartupStatus.CONNECTION_FAILED) {
+            log.warn("Status: " + oldStatus + " -> " + newStatus, new Throwable("CONNECTION_FAILED stack trace"));
+        } else {
+            log.info("Status: " + oldStatus + " -> " + newStatus);
+        }
         this.status = newStatus;
         notifyStatusListener(newStatus);
     }
@@ -125,20 +144,37 @@ public final class FeignMockRuntimeManager {
      * 连接成功后根据 {@code mockEnabled} 决定是否推送 Mock 数据。</p>
      */
     public void onProcessStarted() {
+       reconnectRounds.set(0);
         if (status == StartupStatus.CONNECTING || status == StartupStatus.CONNECTED) {
-            log.info("JMX already connected or connecting, skip.");
+            log.info("onProcessStarted: already " + status + ", skip.");
             return;
         }
+        if (!connecting.compareAndSet(false, true)) {
+            log.info("onProcessStarted: another connect task is starting, skip.");
+            return;
+        }
+       // 清除旧进程的 JMX URL，确保 waitForJmxUrl 等待新进程的 URL
+       // 避免 Rerun（Ctrl+F5）时 processStarted 先于 processTerminated 到达导致使用旧 URL
+       JmxUrlHolder.getInstance(project).clear();
+       JmxAgentClient.getInstance(project).close();
+        log.info("onProcessStarted: starting connect task, status=" + status);
         new Task.Backgroundable(project, "Connecting to Feign Mock Agent...", false) {
             @Override
             public void run(@NotNull ProgressIndicator indicator) {
-                connectJmx(indicator);
+                try {
+                    connectJmx(indicator);
+                } finally {
+                    connecting.set(false);
+                }
             }
 
             @Override
             public void onThrowable(@NotNull Throwable error) {
                 log.error("JMX connection task failed", error);
-                setStatus(StartupStatus.CONNECTION_FAILED);
+                if (status != StartupStatus.CONNECTED && status != StartupStatus.DISCONNECTED) {
+                    setStatus(StartupStatus.CONNECTION_FAILED);
+                }
+                connecting.set(false);
             }
         }.queue();
     }
@@ -150,11 +186,58 @@ public final class FeignMockRuntimeManager {
      * 开关恢复为用户的设定值，下次应用启动后按开关状态自动推送。</p>
      */
     public void onProcessTerminated() {
-        log.info("Process terminated, disconnecting JMX. Previous status: " + status);
+        log.info("onProcessTerminated: previous status=" + status);
+       reconnectRounds.set(0);
         setStatus(StartupStatus.DISCONNECTED);
+        connecting.set(false);
         JmxAgentClient.getInstance(project).close();
         JmxUrlHolder.getInstance(project).clear();
     }
+
+   /**
+    * Spring Boot 启动完成时调用（由 ProjectRunListener 检测 stdout "Started ... in X seconds" 触发）
+    *
+    * <p>兜底机制：如果 JMX URL 捕获后连接失败（RMI Server 未就绪），
+    * 等 Spring Boot 启动完成后再次尝试连接。此时 RMI Server 必然已就绪，
+    * 连接成功率最高。与 {@link #scheduleAutoReconnect} 互补：
+    * <ul>
+    *   <li>自动重连：固定延迟重试（适用于 Agent 启动慢）</li>
+    *   <li>Spring Boot Ready：事件驱动重试（适用于 RMI Server 未就绪）</li>
+    * </ul></p>
+    */
+   public void onSpringBootReady() {
+       log.info("onSpringBootReady: Spring Boot started, checking connection. Current status=" + status);
+       if (status == StartupStatus.CONNECTED) {
+           return;
+       }
+       if (status == StartupStatus.DISCONNECTED) {
+           return;
+       }
+       if (!connecting.compareAndSet(false, true)) {
+           log.info("onSpringBootReady: another connect task is running, will be handled by auto-reconnect");
+           return;
+       }
+       reconnectRounds.set(0);
+       new Task.Backgroundable(project, "Connecting to Feign Mock Agent (Spring Boot ready)...", false) {
+           @Override
+           public void run(@NotNull ProgressIndicator indicator) {
+               try {
+                   connectJmx(indicator);
+               } finally {
+                   connecting.set(false);
+               }
+           }
+
+           @Override
+           public void onThrowable(@NotNull Throwable error) {
+               log.error("Spring Boot ready connect task failed", error);
+               if (status != StartupStatus.CONNECTED && status != StartupStatus.DISCONNECTED) {
+                   setStatus(StartupStatus.CONNECTION_FAILED);
+               }
+               connecting.set(false);
+           }
+       }.queue();
+   }
 
     /**
      * JMX 连接流程
@@ -179,25 +262,79 @@ public final class FeignMockRuntimeManager {
         }
 
         // 2. 建立 JMX 连接
+       //    重试机制：Agent 输出 stdout URL 时 RMI Server 可能尚未完全就绪，
+       //    首次 connect 可能被拒绝，重试给予 RMI Server 启动完成的时间。
         JmxAgentClient client = JmxAgentClient.getInstance(project);
-        boolean connected = client.connect(jmxUrl);
+        boolean connected = false;
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            if (status == StartupStatus.DISCONNECTED) {
+                return;
+            }
+            connected = client.connect(jmxUrl);
+            log.info("Connect attempt " + attempt + ", result: " + connected);
+            if (connected) {
+                break;
+            }
+            if (attempt < 5) {
+                try {
+                    Thread.sleep(2000);
+                } catch (InterruptedException e) {
+                    setStatus(StartupStatus.DISCONNECTED);
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }
         if (!connected) {
-            log.warn("JMX connection failed");
-            setStatus(StartupStatus.CONNECTION_FAILED);
+           int round = reconnectRounds.incrementAndGet();
+           if (round <= MAX_RECONNECT_ROUNDS && status != StartupStatus.DISCONNECTED) {
+               log.warn("JMX connection failed, scheduling auto-reconnect round " + round + "/" + MAX_RECONNECT_ROUNDS + " in 5s");
+               connecting.set(false);
+              scheduleAutoReconnect();
+               return;
+            }
+           reconnectRounds.set(0);
+           log.warn("JMX connection failed after all retries and reconnect rounds");
+           if (status != StartupStatus.DISCONNECTED) {
+               setStatus(StartupStatus.CONNECTION_FAILED);
+           }
             return;
         }
 
         // 3. ping 验证（直接调用 client.ping()，不检查 isExecutionSuspended，
         //    因为初始连接阶段需要验证 JMX 连通性，JMX RMI 线程不受断点影响）
-        String result = client.ping();
-        log.info("Ping result: " + result);
+        //    重试机制：Spring Boot 启动期间 JMX 线程可能繁忙，首次 ping 可能超时，
+        //    重试给予目标 JVM 恢复的机会，避免误报连接失败。
+        String result = null;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            if (status == StartupStatus.DISCONNECTED) {
+                return;
+            }
+            result = client.ping();
+            log.info("Ping attempt " + attempt + ", result: " + result);
+            if ("pong".equals(result)) {
+                break;
+            }
+            if (attempt < 3) {
+                try {
+                    Thread.sleep(2000);
+                } catch (InterruptedException e) {
+                    setStatus(StartupStatus.DISCONNECTED);
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }
         if (!"pong".equals(result)) {
-            log.warn("Ping failed, result: " + result);
-            setStatus(StartupStatus.CONNECTION_FAILED);
+            log.warn("Ping failed after retries, result: " + result);
+            if (status != StartupStatus.DISCONNECTED) {
+                setStatus(StartupStatus.CONNECTION_FAILED);
+            }
             return;
         }
 
         log.info("JMX connected and ping succeeded.");
+       reconnectRounds.set(0);
         setStatus(StartupStatus.CONNECTED);
 
         // 4. 根据开关状态决定是否推送 Mock 数据
@@ -207,6 +344,87 @@ public final class FeignMockRuntimeManager {
         } else {
             log.info("Mock is disabled, skip pushing config.");
         }
+    }
+
+    /**
+     * 调度延迟自动重连
+     *
+     * <p>连接失败后不立即报错，等待 5 秒后重试，给予 RMI Server 充分启动时间。
+     * 重连成功后静默设为 CONNECTED 并推送 Mock 数据，用户无感知。
+     * 所有重连轮次耗尽后才设置 CONNECTION_FAILED 触发错误通知。</p>
+     */
+    private void scheduleAutoReconnect() {
+        new Task.Backgroundable(project, "Reconnecting to Feign Mock Agent...", false) {
+            @Override
+            public void run(@NotNull ProgressIndicator indicator) {
+                try {
+                    Thread.sleep(5000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (status == StartupStatus.DISCONNECTED) {
+                    return;
+                }
+                if (!connecting.compareAndSet(false, true)) {
+                    return;
+                }
+                try {
+                    JmxAgentClient client = JmxAgentClient.getInstance(project);
+                    boolean connected = false;
+                    for (int attempt = 1; attempt <= 5; attempt++) {
+                        if (status == StartupStatus.DISCONNECTED) {
+                            return;
+                        }
+                        String currentUrl = JmxUrlHolder.getInstance(project).getUrl();
+                        if (currentUrl == null) {
+                            log.warn("No JMX URL available for reconnect");
+                            break;
+                        }
+                        connected = client.connect(currentUrl);
+                        log.info("Reconnect attempt " + attempt + ", result: " + connected);
+                        if (connected) {
+                            break;
+                        }
+                        if (attempt < 5) {
+                            try {
+                                Thread.sleep(2000);
+                            } catch (InterruptedException e) {
+                                setStatus(StartupStatus.DISCONNECTED);
+                                Thread.currentThread().interrupt();
+                                return;
+                            }
+                        }
+                    }
+                    if (connected) {
+                        String pingResult = client.ping();
+                        log.info("Reconnect ping result: " + pingResult);
+                        if ("pong".equals(pingResult)) {
+                            reconnectRounds.set(0);
+                            log.info("Auto-reconnect succeeded.");
+                            setStatus(StartupStatus.CONNECTED);
+                            if (mockEnabled) {
+                                pushConfig();
+                            }
+                            return;
+                        }
+                    }
+                    int round = reconnectRounds.incrementAndGet();
+                    if (round <= MAX_RECONNECT_ROUNDS && status != StartupStatus.DISCONNECTED) {
+                        log.warn("Auto-reconnect failed, scheduling round " + round + "/" + MAX_RECONNECT_ROUNDS);
+                        connecting.set(false);
+                        scheduleAutoReconnect();
+                    } else {
+                        reconnectRounds.set(0);
+                        log.warn("All reconnect rounds exhausted");
+                        if (status != StartupStatus.DISCONNECTED) {
+                            setStatus(StartupStatus.CONNECTION_FAILED);
+                        }
+                    }
+                } finally {
+                    connecting.set(false);
+                }
+            }
+        }.queue();
     }
 
     @Nullable
